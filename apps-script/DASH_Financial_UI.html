@@ -289,7 +289,7 @@
 
     <script>
         let db = {
-            Order_HD: [], Order_Line: [], AR_INV_HD: [], AR_INV_LINE: [], AP_INV_LINE: [], Customer: []
+            Order_HD: [], Order_Line: [], AR_INV_HD: [], AR_INV_LINE: [], Expenses: [], Requests: [], Customer: []
         };
         let charts = {};
         
@@ -442,7 +442,9 @@
             });
 
             const allocSet = new Set();
-            db.AP_INV_LINE.forEach(r => { if(r.Expense_Group) allocSet.add(r.Expense_Group); });
+            getValidExpenseEntries(null, null, '').forEach(e => {
+                if (e.allocate && e.allocate !== 'Khác') allocSet.add(e.allocate);
+            });
             const allocSelect = document.getElementById('allocation-filter');
             while(allocSelect.options.length > 1) allocSelect.remove(1);
             
@@ -457,6 +459,64 @@
         // Logic Helpers
         const parseDate = (d) => moment(d);
         const inRange = (d, start, end) => d && moment(d).isBetween(start, end, 'day', '[]');
+
+        const EXPENSE_SOURCE_CONFIG = {
+            Expenses: { dateField: 'Date', requiredStatus: 'hoàn thành', idField: 'Expense_ID' },
+            Requests: { dateField: 'Approval_Date', requiredStatus: 'đã duyệt', idField: 'Request_ID' }
+        };
+
+        function parseNumericAmount(val) {
+            if (typeof val === 'number') return isNaN(val) ? 0 : val;
+            if (val === null || val === undefined || val === '') return 0;
+            const num = parseFloat(String(val).replace(/,/g, '').trim());
+            return isNaN(num) ? 0 : num;
+        }
+
+        function parseExpenseDate(raw) {
+            if (!raw) return moment.invalid();
+            if (typeof raw === 'string') {
+                const s = raw.trim();
+                if (!s) return moment.invalid();
+                if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(s)) {
+                    return moment(s, ['D/M/YYYY', 'DD/MM/YYYY'], true);
+                }
+            }
+            return parseDate(raw);
+        }
+
+        function isEmptyExpenseRow(row) {
+            if (!row || typeof row !== 'object') return true;
+            const hasId = String(row.Expense_ID || row.Request_ID || '').trim() !== '';
+            const hasItem = String(row.Item_Name || '').trim() !== '';
+            const hasDate = String(row.Date || row.Approval_Date || '').trim() !== '';
+            const hasAmt = row.Total_Amount !== '' && row.Total_Amount !== null && row.Total_Amount !== undefined;
+            return !(hasId || hasItem || hasDate || hasAmt);
+        }
+
+        function getValidExpenseEntries(start, end, allocationFilter) {
+            const entries = [];
+            Object.entries(EXPENSE_SOURCE_CONFIG).forEach(([sourceName, cfg]) => {
+                (db[sourceName] || []).forEach(row => {
+                    if (isEmptyExpenseRow(row)) return;
+                    const status = String(row.Request_Status || '').trim().toLowerCase();
+                    if (status !== cfg.requiredStatus) return;
+
+                    const d = parseExpenseDate(row[cfg.dateField]);
+                    if (!d.isValid()) return;
+                    if (start && end && !inRange(d, start, end)) return;
+
+                    const alloc = String(row.Allocate || '').trim();
+                    if (allocationFilter && alloc !== allocationFilter) return;
+
+                    entries.push({
+                        source: sourceName,
+                        allocate: alloc || 'Khác',
+                        amount: parseNumericAmount(row.Total_Amount)
+                    });
+                });
+            });
+            return entries;
+        }
 
         function calculateMetrics(isPreviousYear = false) {
             const start = isPreviousYear ? moment(state.startDate).subtract(1, 'year') : state.startDate;
@@ -554,17 +614,10 @@
 
             let expenseAmount = 0;
             let expByAlloc = {};
-            db.AP_INV_LINE.forEach(line => {
-                const d = parseDate(line.Date);
-                if (inRange(d, start, end)) {
-                    if (state.allocation && line.Expense_Group !== state.allocation) return;
-                    const amt = parseFloat(line.Amount) || 0;
-                    expenseAmount += amt;
-
-                    if (!isPreviousYear) {
-                        const grp = line.Expense_Group || 'Khác';
-                        expByAlloc[grp] = (expByAlloc[grp] || 0) + amt;
-                    }
+            getValidExpenseEntries(start, end, state.allocation).forEach(entry => {
+                expenseAmount += entry.amount;
+                if (!isPreviousYear) {
+                    expByAlloc[entry.allocate] = (expByAlloc[entry.allocate] || 0) + entry.amount;
                 }
             });
 

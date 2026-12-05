@@ -291,7 +291,59 @@
         }
         .drill-stat.primary { background: linear-gradient(135deg,#113458,#1B5299); color:#fff; }
         .drill-stat.cash    { background: linear-gradient(135deg,#065f46,#10b981); color:#fff; }
+        .drill-stat.expense { background: linear-gradient(135deg,#c2410c,#f97316); color:#fff; }
         .drill-stat.neutral { background: #f3f4f6; color: #374151; }
+
+        .btn-expense-detail {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 9px;
+            background: #fff7ed;
+            color: #c2410c;
+            font-size: 11px;
+            font-weight: 700;
+            border-radius: 6px;
+            border: 1px solid #fed7aa;
+            cursor: pointer;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+        .btn-expense-detail:hover { background: #ffedd5; border-color: #fb923c; }
+
+        .drill-tabs {
+            display: inline-flex;
+            background: #e5e7eb;
+            padding: 2px;
+            border-radius: 8px;
+            gap: 2px;
+        }
+        .drill-tab {
+            padding: 4px 10px;
+            font-size: 11px;
+            font-weight: 700;
+            color: #4b5563;
+            border-radius: 6px;
+            border: none;
+            background: transparent;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .drill-tab.active {
+            background: #fff;
+            color: #113458;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        .source-tag {
+            display: inline-block;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 4px;
+            white-space: nowrap;
+        }
+        .source-tag.expenses { background: #ffedd5; color: #c2410c; }
+        .source-tag.requests { background: #e0e7ff; color: #3730a3; }
 
         .drill-actions {
             padding: 10px 24px;
@@ -589,8 +641,11 @@
                         <div class="w-8 h-8 rounded bg-orange-50 text-orange-500 flex items-center justify-center"><i class="fa-solid fa-file-invoice-dollar"></i></div>
                     </div>
                     <div class="metric-value text-3xl mt-2 text-orange-600" id="kpi-expense">0</div>
-                    <div class="flex items-center gap-2 mt-2">
+                    <div class="flex items-center justify-between gap-2 mt-2">
                         <div id="kpi-expense-change" class="metric-change change-neutral">-</div>
+                        <button type="button" onclick="openExpenseDrillPanel()" class="btn-expense-detail" title="Xem chi tiết Expenses & Requests và xuất Excel">
+                            <i class="fa-solid fa-file-excel"></i> Chi tiết / Excel
+                        </button>
                     </div>
                 </div>
                 <div class="mt-4 pt-3 border-t border-gray-100 flex justify-between items-end">
@@ -684,7 +739,10 @@
             <div class="drill-stats" id="drill-stats"></div>
         </div>
         <div class="drill-actions">
-            <span class="drill-row-count" id="drill-row-count"></span>
+            <div class="flex items-center gap-3 flex-wrap">
+                <span class="drill-row-count" id="drill-row-count"></span>
+                <div class="drill-tabs hidden" id="drill-tabs"></div>
+            </div>
             <button class="btn-excel" id="btn-export-excel" onclick="exportDrillToExcel()">
                 <i class="fa-solid fa-file-excel"></i> Xuất Excel
             </button>
@@ -694,7 +752,7 @@
 
     <script>
         let db = {
-            Order_HD: [], Order_Line: [], AR_INV_HD: [], AR_INV_LINE: [], AP_INV_LINE: [], Customer: []
+            Order_HD: [], Order_Line: [], AR_INV_HD: [], AR_INV_LINE: [], Expenses: [], Requests: [], Customer: []
         };
         let charts = {};
         
@@ -904,7 +962,9 @@
             });
 
             const allocSet = new Set();
-            db.AP_INV_LINE.forEach(r => { if(r.Expense_Group) allocSet.add(r.Expense_Group); });
+            getValidExpenseEntries(null, null, '').forEach(e => {
+                if (e.allocate && e.allocate !== 'Khác') allocSet.add(e.allocate);
+            });
             const allocSelect = document.getElementById('allocation-filter');
             while(allocSelect.options.length > 1) allocSelect.remove(1);
             
@@ -919,6 +979,92 @@
         // Logic Helpers
         const parseDate = (d) => moment(d);
         const inRange = (d, start, end) => d && moment(d).isBetween(start, end, 'day', '[]');
+
+        const EXPENSE_SOURCE_CONFIG = {
+            Expenses: {
+                dateField: 'Date',
+                requiredStatus: 'hoàn thành',
+                idField: 'Expense_ID'
+            },
+            Requests: {
+                dateField: 'Approval_Date',
+                requiredStatus: 'đã duyệt',
+                idField: 'Request_ID'
+            }
+        };
+
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function parseNumericAmount(val) {
+            if (typeof val === 'number') return isNaN(val) ? 0 : val;
+            if (val === null || val === undefined || val === '') return 0;
+            const num = parseFloat(String(val).replace(/,/g, '').trim());
+            return isNaN(num) ? 0 : num;
+        }
+
+        function parseExpenseDate(raw) {
+            if (!raw) return moment.invalid();
+            if (typeof raw === 'string') {
+                const s = raw.trim();
+                if (!s) return moment.invalid();
+                if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(s)) {
+                    return moment(s, ['D/M/YYYY', 'DD/MM/YYYY'], true);
+                }
+            }
+            return parseDate(raw);
+        }
+
+        function isEmptyExpenseRow(row) {
+            if (!row || typeof row !== 'object') return true;
+            const hasId = String(row.Expense_ID || row.Request_ID || '').trim() !== '';
+            const hasItem = String(row.Item_Name || '').trim() !== '';
+            const hasDate = String(row.Date || row.Approval_Date || '').trim() !== '';
+            const hasAmt = row.Total_Amount !== '' && row.Total_Amount !== null && row.Total_Amount !== undefined;
+            return !(hasId || hasItem || hasDate || hasAmt);
+        }
+
+        function getValidExpenseEntries(start, end, allocationFilter) {
+            const entries = [];
+            Object.entries(EXPENSE_SOURCE_CONFIG).forEach(([sourceName, cfg]) => {
+                const list = db[sourceName] || [];
+                list.forEach(row => {
+                    if (isEmptyExpenseRow(row)) return;
+                    const status = String(row.Request_Status || '').trim().toLowerCase();
+                    if (status !== cfg.requiredStatus) return;
+
+                    const d = parseExpenseDate(row[cfg.dateField]);
+                    if (!d.isValid()) return;
+                    if (start && end && !inRange(d, start, end)) return;
+
+                    const alloc = String(row.Allocate || '').trim();
+                    if (allocationFilter && alloc !== allocationFilter) return;
+
+                    const amount = parseNumericAmount(row.Total_Amount);
+                    entries.push({
+                        source: sourceName,
+                        id: String(row[cfg.idField] || '').trim() || '—',
+                        momentDate: d,
+                        dateDisplay: d.clone().locale('en').format('DD-MMM-YYYY'),
+                        dateSort: d.format('YYYY-MM-DD'),
+                        itemName: String(row.Item_Name || '').trim(),
+                        vendor: String(row.Vendor || '').trim(),
+                        allocate: alloc || 'Khác',
+                        paymentMethod: String(row.Payment_Method || '').trim(),
+                        status: String(row.Request_Status || '').trim(),
+                        amount: amount,
+                        raw: row
+                    });
+                });
+            });
+            return entries;
+        }
 
         function calculateMetrics(isPreviousYear = false) {
             const start = isPreviousYear ? moment(state.startDate).subtract(1, 'year') : state.startDate;
@@ -1016,17 +1162,10 @@
 
             let expenseAmount = 0;
             let expByAlloc = {};
-            db.AP_INV_LINE.forEach(line => {
-                const d = parseDate(line.Date);
-                if (inRange(d, start, end)) {
-                    if (state.allocation && line.Expense_Group !== state.allocation) return;
-                    const amt = parseFloat(line.Amount) || 0;
-                    expenseAmount += amt;
-
-                    if (!isPreviousYear) {
-                        const grp = line.Expense_Group || 'Khác';
-                        expByAlloc[grp] = (expByAlloc[grp] || 0) + amt;
-                    }
+            getValidExpenseEntries(start, end, state.allocation).forEach(entry => {
+                expenseAmount += entry.amount;
+                if (!isPreviousYear) {
+                    expByAlloc[entry.allocate] = (expByAlloc[entry.allocate] || 0) + entry.amount;
                 }
             });
 
@@ -1335,15 +1474,20 @@
         // ── Drill-Down Panel Logic ──────────────────────────────────────
 
         // Store current drill data for Excel export
+        let _drillMode = 'invoice'; // 'invoice' | 'expense'
         let _drillRows = [];
         let _drillIsCash = false;
         let _drillMonthKeys = [];
+        let _expenseEntries = [];
+        let _expenseTab = 'ALL'; // 'ALL' | 'Expenses' | 'Requests'
 
         function openDrillPanel(selectedMonthKeys, isCash) {
             const finalKeys = selectedMonthKeys;
 
+            _drillMode = 'invoice';
             _drillIsCash = isCash;
             _drillMonthKeys = finalKeys;
+            document.getElementById('drill-tabs').classList.add('hidden');
 
             // Build rows from AR_INV_HD
             const dateField = isCash ? 'Due_Date' : 'Date';
@@ -1443,7 +1587,112 @@
         // Close panel with Escape key
         document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrillPanel(); });
 
+        function openExpenseDrillPanel() {
+            _drillMode = 'expense';
+            _expenseTab = 'ALL';
+
+            const entries = getValidExpenseEntries(state.startDate, state.endDate, state.allocation);
+            entries.sort((a, b) => a.dateSort.localeCompare(b.dateSort) || a.source.localeCompare(b.source) || a.id.localeCompare(b.id));
+            _expenseEntries = entries;
+
+            const expRows = entries.filter(e => e.source === 'Expenses');
+            const reqRows = entries.filter(e => e.source === 'Requests');
+            const expTotal = expRows.reduce((s, e) => s + e.amount, 0);
+            const reqTotal = reqRows.reduce((s, e) => s + e.amount, 0);
+            const grandTotal = expTotal + reqTotal;
+
+            const periodText = `${state.startDate.format('DD/MM/YYYY')} - ${state.endDate.format('DD/MM/YYYY')}`;
+            const allocText = state.allocation ? ` • Allocation: ${state.allocation}` : '';
+            document.getElementById('drill-title').textContent = 'CHI TIẾT CHI PHÍ (EXPENSES & REQUESTS)';
+            document.getElementById('drill-subtitle').textContent = `Kỳ: ${periodText}${allocText}`;
+
+            document.getElementById('drill-stats').innerHTML = `
+                <div class="drill-stat expense">
+                    <span class="drill-stat-label">Tổng chi phí (${entries.length} phiếu)</span>
+                    <span class="drill-stat-value">${formatMoney(grandTotal)}</span>
+                </div>
+                <div class="drill-stat neutral">
+                    <span class="drill-stat-label">Expenses (${expRows.length})</span>
+                    <span class="drill-stat-value">${formatMoney(expTotal)}</span>
+                </div>
+                <div class="drill-stat neutral">
+                    <span class="drill-stat-label">Requests (${reqRows.length})</span>
+                    <span class="drill-stat-value">${formatMoney(reqTotal)}</span>
+                </div>
+            `;
+
+            const tabsEl = document.getElementById('drill-tabs');
+            tabsEl.classList.remove('hidden');
+            tabsEl.innerHTML = `
+                <button type="button" class="drill-tab active" onclick="switchExpenseTab('ALL')">Tất cả (${entries.length})</button>
+                <button type="button" class="drill-tab" onclick="switchExpenseTab('Expenses')">Expenses (${expRows.length})</button>
+                <button type="button" class="drill-tab" onclick="switchExpenseTab('Requests')">Requests (${reqRows.length})</button>
+            `;
+
+            renderExpenseDrillTable();
+            document.getElementById('drill-backdrop').classList.add('open');
+            document.getElementById('drill-panel').classList.add('open');
+        }
+
+        function switchExpenseTab(tab) {
+            _expenseTab = tab;
+            const tabs = document.querySelectorAll('#drill-tabs .drill-tab');
+            const tabOrder = ['ALL', 'Expenses', 'Requests'];
+            tabs.forEach((btn, i) => btn.classList.toggle('active', tabOrder[i] === tab));
+            renderExpenseDrillTable();
+        }
+
+        function renderExpenseDrillTable() {
+            const visible = _expenseTab === 'ALL'
+                ? _expenseEntries
+                : _expenseEntries.filter(e => e.source === _expenseTab);
+
+            document.getElementById('drill-row-count').textContent = visible.length + ' khoản chi';
+            const wrap = document.getElementById('drill-table-wrap');
+
+            if (visible.length === 0) {
+                wrap.innerHTML = `<div class="drill-empty"><i class="fa-solid fa-inbox"></i>Không có khoản chi nào phù hợp bộ lọc</div>`;
+                return;
+            }
+
+            const totalVisible = visible.reduce((s, e) => s + e.amount, 0);
+            let html = `<table class="drill-table">
+                <thead><tr>
+                    <th>Nguồn</th>
+                    <th>Ngày</th>
+                    <th>Nội dung / NCC</th>
+                    <th>Allocate</th>
+                    <th class="text-right">Số tiền (đ)</th>
+                </tr></thead>
+                <tbody>`;
+
+            visible.forEach(e => {
+                const tagCls = e.source === 'Expenses' ? 'expenses' : 'requests';
+                const subInfo = [e.id !== '—' ? e.id : '', e.vendor].filter(Boolean).join(' • ');
+                html += `<tr>
+                    <td><span class="source-tag ${tagCls}">${e.source}</span></td>
+                    <td style="color:#6b7280;white-space:nowrap">${e.momentDate.format('DD/MM/YYYY')}</td>
+                    <td>
+                        <div style="font-weight:600;color:#113458">${escapeHtml(e.itemName || '—')}</div>
+                        ${subInfo ? `<div style="font-size:11px;color:#6b7280">${escapeHtml(subInfo)}</div>` : ''}
+                    </td>
+                    <td style="white-space:nowrap;font-size:12px">${escapeHtml(e.allocate)}</td>
+                    <td class="text-right amount">${formatMoney(e.amount)}</td>
+                </tr>`;
+            });
+
+            html += `</tbody><tfoot><tr>
+                <td colspan="4" style="font-weight:800">TỔNG CỘNG</td>
+                <td class="amount">${formatMoney(totalVisible)}</td>
+            </tr></tfoot></table>`;
+            wrap.innerHTML = html;
+        }
+
         function exportDrillToExcel() {
+            if (_drillMode === 'expense') {
+                exportExpenseDrillToExcel();
+                return;
+            }
             if (!_drillRows.length) return;
 
             const isCash = _drillIsCash;
@@ -1482,6 +1731,77 @@
                 : [{wch:16},{wch:28},{wch:13},{wch:18}];
 
             XLSX.utils.book_append_sheet(wb, ws, sheetName);
+            XLSX.writeFile(wb, fileName);
+        }
+
+        function formatExcelDate(raw) {
+            const d = parseExpenseDate(raw);
+            return d.isValid() ? d.clone().locale('en').format('DD-MMM-YYYY') : '';
+        }
+
+        function exportExpenseDrillToExcel() {
+            if (!_expenseEntries.length) return;
+
+            const expRows = _expenseEntries.filter(e => e.source === 'Expenses');
+            const reqRows = _expenseEntries.filter(e => e.source === 'Requests');
+            const grandTotal = _expenseEntries.reduce((s, e) => s + e.amount, 0);
+            const expTotal = expRows.reduce((s, e) => s + e.amount, 0);
+            const reqTotal = reqRows.reduce((s, e) => s + e.amount, 0);
+
+            const wb = XLSX.utils.book_new();
+
+            // Sheet 1: Tong_Hop
+            const summaryData = [
+                ['Nguon', 'Ma_Phieu', 'Ngay', 'Noi_Dung', 'Nha_Cung_Cap', 'Allocate', 'Hinh_Thuc_TT', 'Trang_Thai', 'So_Tien'],
+                ..._expenseEntries.map(e => [
+                    e.source, e.id, e.dateDisplay, e.itemName, e.vendor, e.allocate, e.paymentMethod, e.status, e.amount
+                ]),
+                ['TONG CONG', '', '', '', '', '', '', '', grandTotal]
+            ];
+            const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
+            wsSummary['!cols'] = [
+                {wch:11}, {wch:12}, {wch:13}, {wch:44}, {wch:24}, {wch:14}, {wch:16}, {wch:14}, {wch:16}
+            ];
+            XLSX.utils.book_append_sheet(wb, wsSummary, 'Tong_Hop');
+
+            // Sheet 2: Expenses
+            const expData = [
+                ['Expense_ID', 'Date', 'User_Nguoi_chi', 'Item_Name', 'Vendor', 'Payment_Method', 'Has_VAT', 'Invoice_Number', 'Allocate', 'Request_Status', 'Total_Amount'],
+                ...expRows.map(e => {
+                    const r = e.raw;
+                    const hasVat = r.Has_VAT === true ? 'TRUE' : (r.Has_VAT === false ? 'FALSE' : String(r.Has_VAT || ''));
+                    return [
+                        e.id, e.dateDisplay, String(r.User_Nguoi_chi || '').trim(), e.itemName, e.vendor,
+                        e.paymentMethod, hasVat, String(r.Invoice_Number || '').trim(), e.allocate, e.status, e.amount
+                    ];
+                }),
+                ['TONG CONG', '', '', '', '', '', '', '', '', '', expTotal]
+            ];
+            const wsExp = XLSX.utils.aoa_to_sheet(expData);
+            wsExp['!cols'] = [
+                {wch:12}, {wch:13}, {wch:15}, {wch:44}, {wch:24}, {wch:15}, {wch:9}, {wch:16}, {wch:14}, {wch:14}, {wch:16}
+            ];
+            XLSX.utils.book_append_sheet(wb, wsExp, 'Expenses');
+
+            // Sheet 3: Requests
+            const reqData = [
+                ['Request_ID', 'Date', 'Approval_Date', 'Item_Name', 'Vendor', 'Payment_Method', 'Allocate', 'Request_Status', 'UNC_Note', 'Total_Amount'],
+                ...reqRows.map(e => {
+                    const r = e.raw;
+                    return [
+                        e.id, formatExcelDate(r.Date), e.dateDisplay, e.itemName, e.vendor,
+                        e.paymentMethod, e.allocate, e.status, String(r.UNC_Note || '').trim(), e.amount
+                    ];
+                }),
+                ['TONG CONG', '', '', '', '', '', '', '', '', reqTotal]
+            ];
+            const wsReq = XLSX.utils.aoa_to_sheet(reqData);
+            wsReq['!cols'] = [
+                {wch:12}, {wch:13}, {wch:14}, {wch:44}, {wch:24}, {wch:16}, {wch:14}, {wch:14}, {wch:36}, {wch:16}
+            ];
+            XLSX.utils.book_append_sheet(wb, wsReq, 'Requests');
+
+            const fileName = `ChiTiet_ChiPhi_${state.startDate.format('YYYYMMDD')}_${state.endDate.format('YYYYMMDD')}.xlsx`;
             XLSX.writeFile(wb, fileName);
         }
 

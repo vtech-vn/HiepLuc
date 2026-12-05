@@ -4,7 +4,7 @@ function getDashboardData() {
     const ss = SpreadsheetApp.openById(ssId);
     const data = {};
 
-    const sheetNames = ["Order_HD", "Order_Line", "AR_INV_HD", "AR_INV_LINE", "AP_INV_LINE", "Customer", "Company_profile"];
+    const sheetNames = ["Order_HD", "Order_Line", "AR_INV_HD", "AR_INV_LINE", "Expenses", "Requests", "Customer", "Company_profile"];
     
     sheetNames.forEach(name => {
       const sheet = ss.getSheetByName(name);
@@ -17,7 +17,9 @@ function getDashboardData() {
             const rowObj = {};
             let isEmptyRow = true;
             db[i].forEach((cell, index) => {
-              if (cell !== "") isEmptyRow = false;
+              const hasMeaningfulValue = cell !== "" && cell !== null && cell !== undefined &&
+                (typeof cell === "boolean" ? false : (typeof cell === "string" ? cell.trim() !== "" : true));
+              if (hasMeaningfulValue) isEmptyRow = false;
               if (headers[index]) {
                 if (cell instanceof Date) {
                    rowObj[headers[index]] = cell.toISOString();
