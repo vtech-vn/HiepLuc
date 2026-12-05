@@ -344,6 +344,8 @@
         }
         .source-tag.expenses { background: #ffedd5; color: #c2410c; }
         .source-tag.requests { background: #e0e7ff; color: #3730a3; }
+        .source-tag.vat { background: #dbeafe; color: #1e40af; }
+        .source-tag.bbnt { background: #fef3c7; color: #92400e; }
 
         .drill-actions {
             padding: 10px 24px;
@@ -578,6 +580,11 @@
     <!-- Main Content -->
     <main class="flex-1 max-w-[1600px] w-full mx-auto px-6 py-8">
         
+        <div id="filter-scope-note" class="hidden text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-2 mb-5 flex items-center gap-2">
+            <i class="fa-solid fa-circle-info text-amber-600"></i>
+            <span id="filter-scope-note-text"></span>
+        </div>
+
         <!-- Main Scorecards -->
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
             
@@ -618,13 +625,13 @@
                 </div>
                 <div class="mt-4 pt-3 border-t border-gray-100 grid grid-cols-2 gap-4">
                     <div>
-                        <div class="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-0.5">Có VAT</div>
+                        <div class="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-0.5">Có VAT (chưa thuế)</div>
                         <div class="flex items-center justify-between">
                             <span class="text-sm font-bold text-gray-700" id="kpi-vat">0</span>
                         </div>
                     </div>
                     <div>
-                        <div class="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-0.5">Chưa VAT</div>
+                        <div class="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-0.5">Chưa VAT (BBNT)</div>
                         <div class="flex items-center justify-between">
                             <span class="text-sm font-bold text-gray-700" id="kpi-novat">0</span>
                         </div>
@@ -1066,9 +1073,67 @@
             return entries;
         }
 
+        function buildInvoicePreTaxMap() {
+            const map = {};
+            (db.AR_INV_LINE || []).forEach(line => {
+                const iid = line.Invoice_ID;
+                if (!iid) return;
+                map[iid] = (map[iid] || 0) + parseNumericAmount(line.Amount);
+            });
+            return map;
+        }
+
+        function getInvoicePreTaxAmount(hd, preTaxMap) {
+            const iid = hd.Invoice_ID;
+            if (iid && preTaxMap && Object.prototype.hasOwnProperty.call(preTaxMap, iid)) {
+                return preTaxMap[iid];
+            }
+            const total = parseNumericAmount(hd.Amount);
+            const taxRate = parseNumericAmount(hd.Tax_Rate);
+            return taxRate > 0 ? total / (1 + taxRate / 100) : total;
+        }
+
+        function getValidBbntEntries(start, end) {
+            const entries = [];
+            const orderHdById = {};
+            (db.Order_HD || []).forEach(h => {
+                const oid = h.Order_ID || h.Order_Id;
+                if (oid) orderHdById[oid] = h;
+            });
+
+            (db.Order_Line || []).forEach(line => {
+                const rawStatus = line.Status || line.status || "";
+                const status = String(rawStatus).trim().toLowerCase();
+                if (status !== "đã gửi bbnt") return;
+
+                const lineOId = line.Order_ID || line.Order_Id;
+                const usedHd = orderHdById[lineOId] || null;
+                let bDate = line.BBNT_Date ? parseDate(line.BBNT_Date) : null;
+                let checkDate = bDate && bDate.isValid() ? bDate : null;
+                if (!checkDate && usedHd) {
+                    checkDate = parseDate(usedHd.PO_Received_Date);
+                }
+                if (!checkDate || !checkDate.isValid()) return;
+                if (start && end && !inRange(checkDate, start, end)) return;
+                if (state.customerId && (!usedHd || usedHd.Customer_ID != state.customerId)) return;
+
+                entries.push({
+                    line,
+                    usedHd,
+                    checkDate,
+                    custName: usedHd ? getCustomerName(usedHd.Customer_ID) : 'Khác',
+                    docNo: (usedHd && (usedHd.Customer_PO_Number || usedHd.Order_ID || usedHd.Order_Id)) || lineOId || '—',
+                    desc: String(line.Description || '').trim(),
+                    amount: parseNumericAmount(line.Amount)
+                });
+            });
+            return entries;
+        }
+
         function calculateMetrics(isPreviousYear = false) {
             const start = isPreviousYear ? moment(state.startDate).subtract(1, 'year') : state.startDate;
             const end = isPreviousYear ? moment(state.endDate).subtract(1, 'year') : state.endDate;
+            const preTaxMap = buildInvoicePreTaxMap();
 
             const orderHdMap = {};
             let validOrders = new Set(); 
@@ -1088,36 +1153,38 @@
 
             let vatAmount = 0;
             let cashAmount = 0;
-            let salesByCust = {}, monthlySales = {}, monthlyCash = {};
+            let salesByCust = {}, monthlySales = {}, monthlySalesBreakdown = {}, monthlyCash = {};
 
-            // VAT/Sales: filter by Date
+            // VAT/Sales (chưa thuế): filter by Date
             db.AR_INV_HD.forEach(hd => {
                 const d = parseDate(hd.Date);
                 if (inRange(d, start, end)) {
                     if (!state.customerId || hd.Customer_ID == state.customerId) {
-                        const amt = parseFloat(hd.Amount) || 0;
+                        const amt = getInvoicePreTaxAmount(hd, preTaxMap);
                         vatAmount += amt;
 
                         if (!isPreviousYear) {
                             const custName = getCustomerName(hd.Customer_ID);
                             salesByCust[custName] = (salesByCust[custName] || 0) + amt;
-                            const monthKey = moment(hd.Date).format('YYYY-MM');
+                            const monthKey = d.format('YYYY-MM');
                             monthlySales[monthKey] = (monthlySales[monthKey] || 0) + amt;
+                            if (!monthlySalesBreakdown[monthKey]) monthlySalesBreakdown[monthKey] = { vat: 0, novat: 0 };
+                            monthlySalesBreakdown[monthKey].vat += amt;
                         }
                     }
                 }
             });
 
-            // Cash: filter by Due_Date
+            // Cash (tổng thanh toán thu về): filter by Due_Date
             db.AR_INV_HD.forEach(hd => {
                 const due = parseDate(hd.Due_Date);
                 if (inRange(due, start, end)) {
                     if (!state.customerId || hd.Customer_ID == state.customerId) {
-                        const amt = parseFloat(hd.Amount) || 0;
+                        const amt = parseNumericAmount(hd.Amount);
                         cashAmount += amt;
 
                         if (!isPreviousYear) {
-                            const monthKey = moment(hd.Due_Date).format('YYYY-MM');
+                            const monthKey = due.format('YYYY-MM');
                             monthlyCash[monthKey] = (monthlyCash[monthKey] || 0) + amt;
                         }
                     }
@@ -1128,7 +1195,7 @@
             let salesByAlloc = {};
 
             db.Order_Line.forEach(line => {
-                const amt = parseFloat(line.Amount) || 0;
+                const amt = parseNumericAmount(line.Amount);
                 const lineOId = line.Order_ID || line.Order_Id;
                 const hd = orderHdMap[lineOId];
                 
@@ -1139,24 +1206,17 @@
                         salesByAlloc[alloc] = (salesByAlloc[alloc] || 0) + amt;
                     }
                 }
+            });
 
-                const rawStatus = line.Status || line.status || "";
-                const status = String(rawStatus).trim().toLowerCase();
-                let bDate = line.BBNT_Date ? parseDate(line.BBNT_Date) : null;
-                let checkDate = bDate && bDate.isValid() ? bDate : null;
-                let usedHd = null;
-                
-                if (!checkDate) {
-                    usedHd = db.Order_HD.find(h => (h.Order_ID || h.Order_Id) == lineOId);
-                    if (usedHd) checkDate = parseDate(usedHd.PO_Received_Date);
-                } else {
-                    usedHd = db.Order_HD.find(h => (h.Order_ID || h.Order_Id) == lineOId);
-                }
-
-                if (status === "đã gửi bbnt" && checkDate && inRange(checkDate, start, end)) {
-                    if (!state.customerId || (usedHd && usedHd.Customer_ID == state.customerId)) {
-                        novatAmount += amt;
-                    }
+            // Chưa VAT (Đã gửi BBNT): cộng vào novatAmount và đồng bộ vào monthlySales / salesByCust
+            getValidBbntEntries(start, end).forEach(entry => {
+                novatAmount += entry.amount;
+                if (!isPreviousYear) {
+                    salesByCust[entry.custName] = (salesByCust[entry.custName] || 0) + entry.amount;
+                    const monthKey = entry.checkDate.format('YYYY-MM');
+                    monthlySales[monthKey] = (monthlySales[monthKey] || 0) + entry.amount;
+                    if (!monthlySalesBreakdown[monthKey]) monthlySalesBreakdown[monthKey] = { vat: 0, novat: 0 };
+                    monthlySalesBreakdown[monthKey].novat += entry.amount;
                 }
             });
 
@@ -1185,7 +1245,7 @@
 
             return {
                 poCount: validOrders.size, poAmount, vatAmount, novatAmount, revenue, expenseAmount, profit, cashAmount,
-                salesByAlloc, salesByCust, poCountByCust, expByAlloc, monthlySales, monthlyCash
+                salesByAlloc, salesByCust, poCountByCust, expByAlloc, monthlySales, monthlySalesBreakdown, monthlyCash
             };
         }
 
@@ -1220,11 +1280,26 @@
             updateChangeUI('kpi-expense-change', calcChange(current.expenseAmount, prev.expenseAmount));
             updateChangeUI('kpi-profit-change', calcChange(current.profit, prev.profit));
 
+            // Show filter scope note when Customer or Allocation filter is active
+            const noteEl = document.getElementById('filter-scope-note');
+            const noteTextEl = document.getElementById('filter-scope-note-text');
+            if (noteEl && noteTextEl) {
+                const notes = [];
+                if (state.customerId) notes.push('Bộ lọc Khách hàng áp dụng cho PO, Doanh thu và Thu tiền (Tổng Chi Phí vẫn tính chung toàn công ty)');
+                if (state.allocation) notes.push('Bộ lọc Allocation chỉ áp dụng cho Tổng Chi Phí (và Lợi nhuận thuần)');
+                if (notes.length > 0) {
+                    noteTextEl.textContent = 'Lưu ý: ' + notes.join(' • ') + '.';
+                    noteEl.classList.remove('hidden');
+                } else {
+                    noteEl.classList.add('hidden');
+                }
+            }
+
             // Draw Charts
             drawDoughnutChart('chartSalesByCustomer', current.salesByCust);
             drawDoughnutChart('chartPoByCustomer', current.poCountByCust);
             drawDoughnutChart('chartExpenseByAllocate', current.expByAlloc);
-            drawTrendChart('chartTrend', current.monthlySales, 'sales-trend-total', false);
+            drawTrendChart('chartTrend', current.monthlySales, 'sales-trend-total', false, current.monthlySalesBreakdown);
             drawTrendChart('chartCashTrend', current.monthlyCash, 'cash-trend-total', true);
         }
 
@@ -1329,7 +1404,7 @@
             el.classList.add('animating');
         }
 
-        function drawTrendChart(id, dataObj, totalElId, isCash) {
+        function drawTrendChart(id, dataObj, totalElId, isCash, breakdownMap) {
             destroyChart(id);
 
             const sortedKeys = Object.keys(dataObj).sort();
@@ -1453,7 +1528,19 @@
                             titleFont: { size: 13 },
                             bodyFont: { size: 14, weight: 'bold' },
                             padding: 12,
-                            callbacks: { label: function(context) { return '  ' + formatMoney(context.raw) + ' VNĐ'; } }
+                            callbacks: {
+                                label: function(context) { return '  ' + formatMoney(context.raw) + ' VNĐ'; },
+                                afterBody: function(items) {
+                                    if (isCash || !breakdownMap || !items.length) return [];
+                                    const mk = sortedKeys[items[0].dataIndex];
+                                    const b = breakdownMap[mk];
+                                    if (!b || (b.vat === 0 && b.novat === 0)) return [];
+                                    return [
+                                        '  • Có VAT (chưa thuế): ' + formatMoney(b.vat) + ' đ',
+                                        '  • Chưa VAT (BBNT): ' + formatMoney(b.novat) + ' đ'
+                                    ];
+                                }
+                            }
                         }
                     },
                     scales: {
@@ -1489,27 +1576,50 @@
             _drillMonthKeys = finalKeys;
             document.getElementById('drill-tabs').classList.add('hidden');
 
-            // Build rows from AR_INV_HD
+            const preTaxMap = isCash ? null : buildInvoicePreTaxMap();
             const dateField = isCash ? 'Due_Date' : 'Date';
             const rows = [];
-            db.AR_INV_HD.forEach(hd => {
-                const d = moment(hd[dateField]);
+
+            (db.AR_INV_HD || []).forEach(hd => {
+                const d = parseDate(hd[dateField]);
                 if (!d.isValid()) return;
+                if (!inRange(d, state.startDate, state.endDate)) return;
                 const mk = d.format('YYYY-MM');
                 if (!finalKeys.includes(mk)) return;
                 if (state.customerId && hd.Customer_ID != state.customerId) return;
                 rows.push({
                     monthKey: mk,
                     monthLabel: d.format('MM/YYYY'),
-                    invNo:  hd.Invoice_No  || hd.Inv_No   || hd.AR_Inv_No || '—',
+                    source: isCash ? 'Thu tiền' : 'HĐ VAT',
+                    invNo:  hd.Invoice_number || hd.Invoice_No || hd.Inv_No || hd.AR_Inv_No || hd.Invoice_ID || '—',
+                    desc: '',
                     custName: getCustomerName(hd.Customer_ID),
-                    date:   moment(hd[dateField]).locale('en').format('DD-MMM-YYYY'),
-                    amount: parseFloat(hd.Amount) || 0
+                    dateSort: d.format('YYYY-MM-DD'),
+                    date: d.clone().locale('en').format('DD-MMM-YYYY'),
+                    amount: isCash ? parseNumericAmount(hd.Amount) : getInvoicePreTaxAmount(hd, preTaxMap)
                 });
             });
 
-            // Sort by date asc
-            rows.sort((a, b) => a.date.localeCompare(b.date));
+            if (!isCash) {
+                getValidBbntEntries(state.startDate, state.endDate).forEach(entry => {
+                    const mk = entry.checkDate.format('YYYY-MM');
+                    if (!finalKeys.includes(mk)) return;
+                    rows.push({
+                        monthKey: mk,
+                        monthLabel: entry.checkDate.format('MM/YYYY'),
+                        source: 'BBNT',
+                        invNo: entry.docNo,
+                        desc: entry.desc,
+                        custName: entry.custName,
+                        dateSort: entry.checkDate.format('YYYY-MM-DD'),
+                        date: entry.checkDate.clone().locale('en').format('DD-MMM-YYYY'),
+                        amount: entry.amount
+                    });
+                });
+            }
+
+            // Sort chronologically
+            rows.sort((a, b) => a.dateSort.localeCompare(b.dateSort) || a.source.localeCompare(b.source) || String(a.invNo).localeCompare(String(b.invNo)));
             _drillRows = rows;
 
             const totalAmt = rows.reduce((s, r) => s + r.amount, 0);
@@ -1517,19 +1627,35 @@
             const accentClass = isCash ? 'cash' : 'primary';
 
             // Panel title
-            const typeLabel = isCash ? 'CHI TIẾT THU TIỀN' : 'CHI TIẾT DOANH THU';
+            const typeLabel = isCash ? 'CHI TIẾT THU TIỀN' : 'CHI TIẾT DOANH THU (CHƯA THUẾ)';
             const monthsLabel = finalKeys.map(k => moment(k,'YYYY-MM').format('MM/YYYY')).join(', ');
             document.getElementById('drill-title').textContent = typeLabel;
             document.getElementById('drill-subtitle').textContent = 'Tháng: ' + monthsLabel;
 
             // Stats bar
-            document.getElementById('drill-stats').innerHTML = `
+            let statsHtml = `
                 <div class="drill-stat ${accentClass}">
-                    <span class="drill-stat-label">Tổng tiền</span>
+                    <span class="drill-stat-label">${isCash ? 'Tổng tiền thu' : 'Tổng doanh thu'}</span>
                     <span class="drill-stat-value">${formatMoney(totalAmt)} đ</span>
-                </div>
+                </div>`;
+
+            if (!isCash) {
+                const vatRowsTotal = rows.filter(r => r.source === 'HĐ VAT').reduce((s, r) => s + r.amount, 0);
+                const bbntRowsTotal = rows.filter(r => r.source === 'BBNT').reduce((s, r) => s + r.amount, 0);
+                statsHtml += `
+                    <div class="drill-stat neutral">
+                        <span class="drill-stat-label">HĐ VAT (chưa thuế)</span>
+                        <span class="drill-stat-value">${formatMoney(vatRowsTotal)}</span>
+                    </div>
+                    <div class="drill-stat neutral">
+                        <span class="drill-stat-label">Chưa VAT (BBNT)</span>
+                        <span class="drill-stat-value">${formatMoney(bbntRowsTotal)}</span>
+                    </div>`;
+            }
+
+            statsHtml += `
                 <div class="drill-stat neutral">
-                    <span class="drill-stat-label">Số hóa đơn</span>
+                    <span class="drill-stat-label">${isCash ? 'Số hóa đơn' : 'Số chứng từ'}</span>
                     <span class="drill-stat-value">${rows.length}</span>
                 </div>
                 ${isMultiMonth ? `<div class="drill-stat neutral">
@@ -1537,37 +1663,46 @@
                     <span class="drill-stat-value">${finalKeys.length}</span>
                 </div>` : ''}
             `;
+            document.getElementById('drill-stats').innerHTML = statsHtml;
 
             // Row count
-            document.getElementById('drill-row-count').textContent = rows.length + ' hóa đơn';
+            document.getElementById('drill-row-count').textContent = rows.length + (isCash ? ' hóa đơn' : ' chứng từ');
 
             // Table
             const wrap = document.getElementById('drill-table-wrap');
             if (rows.length === 0) {
-                wrap.innerHTML = `<div class="drill-empty"><i class="fa-solid fa-inbox"></i>Không có hóa đơn nào trong tháng này</div>`;
+                wrap.innerHTML = `<div class="drill-empty"><i class="fa-solid fa-inbox"></i>Không có chứng từ nào trong tháng này</div>`;
             } else {
                 const showMonthCol = isMultiMonth;
+                const showSourceCol = !isCash;
                 let html = `<table class="drill-table">
                     <thead><tr>
                         ${showMonthCol ? '<th>Tháng</th>' : ''}
-                        <th>Số HĐ</th>
+                        ${showSourceCol ? '<th>Nguồn</th>' : ''}
+                        <th>${isCash ? 'Số HĐ' : 'Số HĐ / PO'}</th>
                         <th>Khách hàng</th>
-                        <th>${isCash ? 'Ngày TT' : 'Ngày HĐ'}</th>
-                        <th class="text-right">Số tiền (đ)</th>
+                        <th>${isCash ? 'Ngày TT' : 'Ngày'}</th>
+                        <th class="text-right">${isCash ? 'Số tiền (đ)' : 'Doanh thu chưa VAT'}</th>
                     </tr></thead>
                     <tbody>`;
                 rows.forEach(r => {
+                    const srcCls = r.source === 'BBNT' ? 'bbnt' : 'vat';
                     html += `<tr>
                         ${showMonthCol ? `<td><span class="month-tag">${r.monthLabel}</span></td>` : ''}
-                        <td style="font-weight:600;color:#1B5299">${r.invNo}</td>
-                        <td>${r.custName}</td>
-                        <td style="color:#6b7280">${r.date}</td>
+                        ${showSourceCol ? `<td><span class="source-tag ${srcCls}">${r.source}</span></td>` : ''}
+                        <td style="font-weight:600;color:#1B5299">
+                            <div>${escapeHtml(r.invNo)}</div>
+                            ${r.desc ? `<div style="font-size:11px;font-weight:400;color:#6b7280">${escapeHtml(r.desc)}</div>` : ''}
+                        </td>
+                        <td>${escapeHtml(r.custName)}</td>
+                        <td style="color:#6b7280;white-space:nowrap">${r.date}</td>
                         <td class="text-right amount">${formatMoney(r.amount)}</td>
                     </tr>`;
                 });
+                const footColSpan = 2 + (showSourceCol ? 1 : 0);
                 html += `</tbody><tfoot><tr>
                     ${showMonthCol ? '<td></td>' : ''}
-                    <td colspan="2" style="font-weight:800">TỔNG CỘNG</td>
+                    <td colspan="${footColSpan}" style="font-weight:800">TỔNG CỘNG</td>
                     <td></td>
                     <td class="amount">${formatMoney(totalAmt)}</td>
                 </tr></tfoot></table>`;
@@ -1703,32 +1838,39 @@
             const isMultiMonth = _drillMonthKeys.length > 1;
 
             // Build header row
-            const headers = isMultiMonth
-                ? ['Thang', 'So HD', 'Khach hang', isCash ? 'Ngay TT' : 'Ngay HD', 'So tien (d)']
-                : ['So HD', 'Khach hang', isCash ? 'Ngay TT' : 'Ngay HD', 'So tien (d)'];
-
-            const wsData = [headers];
-            _drillRows.forEach(r => {
-                const row = isMultiMonth
-                    ? [r.monthLabel, r.invNo, r.custName, r.date, r.amount]
-                    : [r.invNo, r.custName, r.date, r.amount];
-                wsData.push(row);
-            });
-
-            // Footer total row
+            let headers, wsData, totalRow, cols;
             const totalAmt = _drillRows.reduce((s, r) => s + r.amount, 0);
-            const totalRow = isMultiMonth
-                ? ['TONG CONG', '', '', '', totalAmt]
-                : ['TONG CONG', '', '', totalAmt];
+
+            if (isCash) {
+                headers = isMultiMonth
+                    ? ['Thang', 'So HD', 'Khach hang', 'Ngay TT', 'So tien (d)']
+                    : ['So HD', 'Khach hang', 'Ngay TT', 'So tien (d)'];
+                wsData = [headers, ..._drillRows.map(r => isMultiMonth
+                    ? [r.monthLabel, r.invNo, r.custName, r.date, r.amount]
+                    : [r.invNo, r.custName, r.date, r.amount]
+                )];
+                totalRow = isMultiMonth ? ['TONG CONG', '', '', '', totalAmt] : ['TONG CONG', '', '', totalAmt];
+                cols = isMultiMonth
+                    ? [{wch:10},{wch:18},{wch:28},{wch:13},{wch:18}]
+                    : [{wch:18},{wch:28},{wch:13},{wch:18}];
+            } else {
+                headers = isMultiMonth
+                    ? ['Thang', 'Nguon', 'So HD / PO', 'Mo ta', 'Khach hang', 'Ngay', 'Doanh thu chua VAT']
+                    : ['Nguon', 'So HD / PO', 'Mo ta', 'Khach hang', 'Ngay', 'Doanh thu chua VAT'];
+                wsData = [headers, ..._drillRows.map(r => isMultiMonth
+                    ? [r.monthLabel, r.source, r.invNo, r.desc, r.custName, r.date, r.amount]
+                    : [r.source, r.invNo, r.desc, r.custName, r.date, r.amount]
+                )];
+                totalRow = isMultiMonth ? ['TONG CONG', '', '', '', '', '', totalAmt] : ['TONG CONG', '', '', '', '', totalAmt];
+                cols = isMultiMonth
+                    ? [{wch:10},{wch:10},{wch:18},{wch:34},{wch:26},{wch:13},{wch:20}]
+                    : [{wch:10},{wch:18},{wch:34},{wch:26},{wch:13},{wch:20}];
+            }
             wsData.push(totalRow);
 
             const wb = XLSX.utils.book_new();
             const ws = XLSX.utils.aoa_to_sheet(wsData);
-
-            // Column widths
-            ws['!cols'] = isMultiMonth
-                ? [{wch:10},{wch:16},{wch:28},{wch:13},{wch:18}]
-                : [{wch:16},{wch:28},{wch:13},{wch:18}];
+            ws['!cols'] = cols;
 
             XLSX.utils.book_append_sheet(wb, ws, sheetName);
             XLSX.writeFile(wb, fileName);

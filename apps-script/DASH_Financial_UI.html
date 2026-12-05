@@ -518,9 +518,63 @@
             return entries;
         }
 
+        function buildInvoicePreTaxMap() {
+            const map = {};
+            (db.AR_INV_LINE || []).forEach(line => {
+                const iid = line.Invoice_ID;
+                if (!iid) return;
+                map[iid] = (map[iid] || 0) + parseNumericAmount(line.Amount);
+            });
+            return map;
+        }
+
+        function getInvoicePreTaxAmount(hd, preTaxMap) {
+            const iid = hd.Invoice_ID;
+            if (iid && preTaxMap && Object.prototype.hasOwnProperty.call(preTaxMap, iid)) {
+                return preTaxMap[iid];
+            }
+            const total = parseNumericAmount(hd.Amount);
+            const taxRate = parseNumericAmount(hd.Tax_Rate);
+            return taxRate > 0 ? total / (1 + taxRate / 100) : total;
+        }
+
+        function getValidBbntEntries(start, end) {
+            const entries = [];
+            const orderHdById = {};
+            (db.Order_HD || []).forEach(h => {
+                const oid = h.Order_ID || h.Order_Id;
+                if (oid) orderHdById[oid] = h;
+            });
+
+            (db.Order_Line || []).forEach(line => {
+                const rawStatus = line.Status || line.status || "";
+                const status = String(rawStatus).trim().toLowerCase();
+                if (status !== "đã gửi bbnt") return;
+
+                const lineOId = line.Order_ID || line.Order_Id;
+                const usedHd = orderHdById[lineOId] || null;
+                let bDate = line.BBNT_Date ? parseDate(line.BBNT_Date) : null;
+                let checkDate = bDate && bDate.isValid() ? bDate : null;
+                if (!checkDate && usedHd) {
+                    checkDate = parseDate(usedHd.PO_Received_Date);
+                }
+                if (!checkDate || !checkDate.isValid()) return;
+                if (start && end && !inRange(checkDate, start, end)) return;
+                if (state.customerId && (!usedHd || usedHd.Customer_ID != state.customerId)) return;
+
+                entries.push({
+                    checkDate,
+                    custName: usedHd ? getCustomerName(usedHd.Customer_ID) : 'Khác',
+                    amount: parseNumericAmount(line.Amount)
+                });
+            });
+            return entries;
+        }
+
         function calculateMetrics(isPreviousYear = false) {
             const start = isPreviousYear ? moment(state.startDate).subtract(1, 'year') : state.startDate;
             const end = isPreviousYear ? moment(state.endDate).subtract(1, 'year') : state.endDate;
+            const preTaxMap = buildInvoicePreTaxMap();
 
             const orderHdMap = {};
             let validOrders = new Set(); 
@@ -542,18 +596,18 @@
             let cashAmount = 0;
             let salesByCust = {}, monthlySales = {}, monthlyCash = {};
 
-            // VAT/Sales: filter by Date
+            // VAT/Sales (chưa thuế): filter by Date
             db.AR_INV_HD.forEach(hd => {
                 const d = parseDate(hd.Date);
                 if (inRange(d, start, end)) {
                     if (!state.customerId || hd.Customer_ID == state.customerId) {
-                        const amt = parseFloat(hd.Amount) || 0;
+                        const amt = getInvoicePreTaxAmount(hd, preTaxMap);
                         vatAmount += amt;
 
                         if (!isPreviousYear) {
                             const custName = getCustomerName(hd.Customer_ID);
                             salesByCust[custName] = (salesByCust[custName] || 0) + amt;
-                            const monthKey = moment(hd.Date).format('YYYY-MM');
+                            const monthKey = d.format('YYYY-MM');
                             monthlySales[monthKey] = (monthlySales[monthKey] || 0) + amt;
                         }
                     }
@@ -565,11 +619,11 @@
                 const due = parseDate(hd.Due_Date);
                 if (inRange(due, start, end)) {
                     if (!state.customerId || hd.Customer_ID == state.customerId) {
-                        const amt = parseFloat(hd.Amount) || 0;
+                        const amt = parseNumericAmount(hd.Amount);
                         cashAmount += amt;
 
                         if (!isPreviousYear) {
-                            const monthKey = moment(hd.Due_Date).format('YYYY-MM');
+                            const monthKey = due.format('YYYY-MM');
                             monthlyCash[monthKey] = (monthlyCash[monthKey] || 0) + amt;
                         }
                     }
@@ -580,7 +634,7 @@
             let salesByAlloc = {};
 
             db.Order_Line.forEach(line => {
-                const amt = parseFloat(line.Amount) || 0;
+                const amt = parseNumericAmount(line.Amount);
                 const lineOId = line.Order_ID || line.Order_Id;
                 const hd = orderHdMap[lineOId];
                 
@@ -591,24 +645,14 @@
                         salesByAlloc[alloc] = (salesByAlloc[alloc] || 0) + amt;
                     }
                 }
+            });
 
-                const rawStatus = line.Status || line.status || "";
-                const status = String(rawStatus).trim().toLowerCase();
-                let bDate = line.BBNT_Date ? parseDate(line.BBNT_Date) : null;
-                let checkDate = bDate && bDate.isValid() ? bDate : null;
-                let usedHd = null;
-                
-                if (!checkDate) {
-                    usedHd = db.Order_HD.find(h => (h.Order_ID || h.Order_Id) == lineOId);
-                    if (usedHd) checkDate = parseDate(usedHd.PO_Received_Date);
-                } else {
-                    usedHd = db.Order_HD.find(h => (h.Order_ID || h.Order_Id) == lineOId);
-                }
-
-                if (status === "đã gửi bbnt" && checkDate && inRange(checkDate, start, end)) {
-                    if (!state.customerId || (usedHd && usedHd.Customer_ID == state.customerId)) {
-                        novatAmount += amt;
-                    }
+            getValidBbntEntries(start, end).forEach(entry => {
+                novatAmount += entry.amount;
+                if (!isPreviousYear) {
+                    salesByCust[entry.custName] = (salesByCust[entry.custName] || 0) + entry.amount;
+                    const monthKey = entry.checkDate.format('YYYY-MM');
+                    monthlySales[monthKey] = (monthlySales[monthKey] || 0) + entry.amount;
                 }
             });
 
