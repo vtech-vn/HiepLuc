@@ -1389,8 +1389,48 @@
             if (charts[id]) charts[id].destroy();
         }
 
+        const doughnutPercentPlugin = {
+            id: 'doughnutPercentPlugin',
+            afterDatasetsDraw(chart) {
+                const { ctx } = chart;
+                const meta = chart.getDatasetMeta(0);
+                const dataset = chart.data.datasets[0];
+                const grandTotal = chart.options.plugins?.doughnutPercentPlugin?.grandTotal || 0;
+                if (!meta || !meta.data || !dataset || grandTotal <= 0) return;
+
+                ctx.save();
+                ctx.font = "700 11px 'Roboto', sans-serif";
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                meta.data.forEach((arc, index) => {
+                    if (!chart.getDataVisibility(index)) return;
+                    const value = Number(dataset.data[index]) || 0;
+                    const pct = (value / grandTotal) * 100;
+                    if (pct < 5) return;
+
+                    const props = arc.getProps(['x', 'y', 'startAngle', 'endAngle', 'innerRadius', 'outerRadius'], true);
+                    if ((props.endAngle - props.startAngle) < 0.18) return;
+
+                    const midAngle = (props.startAngle + props.endAngle) / 2;
+                    const midRadius = (props.innerRadius + props.outerRadius) / 2;
+                    const tx = props.x + Math.cos(midAngle) * midRadius;
+                    const ty = props.y + Math.sin(midAngle) * midRadius;
+                    const text = pct.toFixed(1) + '%';
+
+                    ctx.lineWidth = 3;
+                    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+                    ctx.strokeText(text, tx, ty);
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillText(text, tx, ty);
+                });
+                ctx.restore();
+            }
+        };
+
         function drawDoughnutChart(id, dataObj) {
             destroyChart(id);
+            const grandTotal = Object.values(dataObj).reduce((s, v) => s + (Number(v) || 0), 0);
             const labels = Object.keys(dataObj).sort((a,b) => dataObj[b]-dataObj[a]).slice(0, 8);
             const data = labels.map(l => dataObj[l]);
             const ctx = document.getElementById(id).getContext('2d');
@@ -1406,11 +1446,13 @@
                         hoverOffset: 4
                     }]
                 },
+                plugins: [doughnutPercentPlugin],
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
                     layout: { padding: 10 },
                     plugins: {
+                        doughnutPercentPlugin: { grandTotal },
                         legend: { position: 'right', labels: { boxWidth: 12, usePointStyle: true, font: { size: 11 } } },
                         tooltip: {
                             callbacks: {
@@ -1419,7 +1461,9 @@
                                     if (label) label += ': ';
                                     if (context.raw !== null) {
                                         // Auto detect if it's count (small number) or currency
-                                        label += context.raw < 1000 ? formatMoney(context.raw) : formatMoney(context.raw) + ' đ';
+                                        const valStr = context.raw < 1000 ? formatMoney(context.raw) : formatMoney(context.raw) + ' đ';
+                                        const pct = grandTotal > 0 ? ((context.raw / grandTotal) * 100).toFixed(1) : '0.0';
+                                        label += `${valStr} (${pct}%)`;
                                     }
                                     return label;
                                 }
