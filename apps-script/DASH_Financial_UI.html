@@ -258,7 +258,11 @@
         </div>
 
         <!-- Charts Grid 1 -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+            <div class="card">
+                <div class="chart-title"><i class="fa-solid fa-file-contract text-purple-600"></i> MONTHLY PO TREND</div>
+                <div class="relative h-72 w-full"><canvas id="chartPoTrend"></canvas></div>
+            </div>
             <div class="card">
                 <div class="chart-title"><i class="fa-solid fa-chart-column"></i> MONTHLY SALES TREND</div>
                 <div class="relative h-72 w-full"><canvas id="chartTrend"></canvas></div>
@@ -594,7 +598,7 @@
 
             let vatAmount = 0;
             let cashAmount = 0;
-            let salesByCust = {}, monthlySales = {}, monthlyCash = {};
+            let salesByCust = {}, monthlySales = {}, monthlyCash = {}, monthlyPO = {};
 
             // VAT/Sales (chưa thuế): filter by Date
             db.AR_INV_HD.forEach(hd => {
@@ -643,6 +647,8 @@
                     if(!isPreviousYear) {
                         const alloc = line.Allocate || 'Khác';
                         salesByAlloc[alloc] = (salesByAlloc[alloc] || 0) + amt;
+                        const poMk = parseDate(hd.PO_Received_Date).format('YYYY-MM');
+                        monthlyPO[poMk] = (monthlyPO[poMk] || 0) + amt;
                     }
                 }
             });
@@ -681,7 +687,7 @@
 
             return {
                 poCount: validOrders.size, poAmount, vatAmount, novatAmount, revenue, expenseAmount, profit, cashAmount,
-                salesByAlloc, salesByCust, poCountByCust, expByAlloc, monthlySales, monthlyCash
+                salesByAlloc, salesByCust, poCountByCust, expByAlloc, monthlySales, monthlyCash, monthlyPO
             };
         }
 
@@ -720,6 +726,7 @@
             drawDoughnutChart('chartSalesByCustomer', current.salesByCust);
             drawDoughnutChart('chartPoByCustomer', current.poCountByCust);
             drawDoughnutChart('chartExpenseByAllocate', current.expByAlloc);
+            drawTrendChart('chartPoTrend', current.monthlyPO);
             drawTrendChart('chartTrend', current.monthlySales);
             drawTrendChart('chartCashTrend', current.monthlyCash);
         }

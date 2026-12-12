@@ -194,6 +194,50 @@
         }
         .cash-hint-container .btn-drill-down:hover { background: #d1fae5; border-color: #6ee7b7; }
 
+        /* Trend chart header (3-column layout) */
+        .chart-title.trend-title {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 10px;
+        }
+        .trend-title-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .trend-title .chart-total-badge {
+            align-self: flex-start;
+            flex-direction: row;
+            align-items: baseline;
+            gap: 8px;
+        }
+        .btn-chart-excel {
+            width: 30px; height: 30px;
+            border-radius: 8px;
+            border: 1px solid #bbf7d0;
+            background: #f0fdf4;
+            display: inline-flex; align-items: center; justify-content: center;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: all 0.2s;
+        }
+        .btn-chart-excel:hover { background: #dcfce7; border-color: #86efac; transform: translateY(-1px); }
+        .btn-chart-excel i { color: #16a34a !important; font-size: 14px; }
+        .chart-total-badge.po-badge {
+            background: linear-gradient(135deg, #5b21b6 0%, #8b5cf6 100%);
+            box-shadow: 0 4px 12px rgba(124, 58, 237, 0.28);
+        }
+        .chart-total-badge.po-badge:hover { box-shadow: 0 6px 18px rgba(124, 58, 237, 0.4); }
+        .chart-select-hint.po-hint.has-selection { color: #5b21b6; }
+        .chart-select-hint.po-hint.has-selection i { color: #8b5cf6; }
+        .po-hint-container .btn-drill-down {
+            background: #f5f3ff;
+            color: #5b21b6;
+            border-color: #ddd6fe;
+        }
+        .po-hint-container .btn-drill-down:hover { background: #ede9fe; border-color: #c4b5fd; }
+
         /* Custom Scrollbar */
         ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-track { background: #f1f1f1; }
@@ -292,6 +336,7 @@
         .drill-stat.primary { background: linear-gradient(135deg,#113458,#1B5299); color:#fff; }
         .drill-stat.cash    { background: linear-gradient(135deg,#065f46,#10b981); color:#fff; }
         .drill-stat.expense { background: linear-gradient(135deg,#c2410c,#f97316); color:#fff; }
+        .drill-stat.po      { background: linear-gradient(135deg,#5b21b6,#8b5cf6); color:#fff; }
         .drill-stat.neutral { background: #f3f4f6; color: #374151; }
 
         .btn-expense-detail {
@@ -680,32 +725,55 @@
             </div>
         </div>
 
-        <!-- Charts Grid 1 -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+        <!-- Charts Grid 1: PO | SALES | CASH -->
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
             <div class="card">
-                <div class="chart-title">
-                    <div class="chart-title-left"><i class="fa-solid fa-chart-column"></i> MONTHLY SALES TREND</div>
+                <div class="chart-title trend-title">
+                    <div class="trend-title-top">
+                        <div class="chart-title-left"><i class="fa-solid fa-file-contract" style="color:#7c3aed"></i> MONTHLY PO TREND</div>
+                        <button type="button" class="btn-chart-excel" onclick="exportTrendExcel('po')" title="Tải Excel (các tháng đang chọn, hoặc toàn bộ kỳ nếu chưa chọn)"><i class="fa-solid fa-file-excel"></i></button>
+                    </div>
+                    <div class="chart-total-badge po-badge" title="Tổng tiền PO trong kỳ">
+                        <span class="chart-total-label" id="po-trend-label">Tổng Tiền PO</span>
+                        <span class="chart-total-value" id="po-trend-total">—</span>
+                    </div>
+                </div>
+                <div class="chart-hint-container po-hint-container">
+                    <div class="chart-select-hint po-hint" id="po-trend-hint"><i class="fa-regular fa-hand-pointer"></i> Click cột để tính tổng</div>
+                    <button class="btn-drill-down" id="po-trend-drill-btn"><i class="fa-solid fa-magnifying-glass"></i> Xem chi tiết</button>
+                </div>
+                <div class="relative h-72 w-full"><canvas id="chartPoTrend"></canvas></div>
+            </div>
+            <div class="card">
+                <div class="chart-title trend-title">
+                    <div class="trend-title-top">
+                        <div class="chart-title-left"><i class="fa-solid fa-chart-column"></i> MONTHLY SALES TREND</div>
+                        <button type="button" class="btn-chart-excel" onclick="exportTrendExcel('sales')" title="Tải Excel (các tháng đang chọn, hoặc toàn bộ kỳ nếu chưa chọn)"><i class="fa-solid fa-file-excel"></i></button>
+                    </div>
                     <div class="chart-total-badge" title="Tổng doanh thu trong kỳ">
                         <span class="chart-total-label" id="sales-trend-label">Tổng Doanh Thu</span>
                         <span class="chart-total-value" id="sales-trend-total">—</span>
                     </div>
                 </div>
                 <div class="chart-hint-container">
-                    <div class="chart-select-hint" id="sales-trend-hint"><i class="fa-regular fa-hand-pointer"></i> Click vào cột để tính tổng riêng</div>
+                    <div class="chart-select-hint" id="sales-trend-hint"><i class="fa-regular fa-hand-pointer"></i> Click cột để tính tổng</div>
                     <button class="btn-drill-down" id="sales-trend-drill-btn"><i class="fa-solid fa-magnifying-glass"></i> Xem chi tiết</button>
                 </div>
                 <div class="relative h-72 w-full"><canvas id="chartTrend"></canvas></div>
             </div>
             <div class="card">
-                <div class="chart-title">
-                    <div class="chart-title-left"><i class="fa-solid fa-money-bill-wave text-emerald-500"></i> CASH TREND</div>
-                    <div class="chart-total-badge cash-badge" title="Tổng tiền mặt thu về trong kỳ">
+                <div class="chart-title trend-title">
+                    <div class="trend-title-top">
+                        <div class="chart-title-left"><i class="fa-solid fa-money-bill-wave" style="color:#10b981"></i> CASH TREND</div>
+                        <button type="button" class="btn-chart-excel" onclick="exportTrendExcel('cash')" title="Tải Excel (các tháng đang chọn, hoặc toàn bộ kỳ nếu chưa chọn)"><i class="fa-solid fa-file-excel"></i></button>
+                    </div>
+                    <div class="chart-total-badge cash-badge" title="Tổng tiền thu về trong kỳ">
                         <span class="chart-total-label" id="cash-trend-label">Tổng Thu Tiền</span>
                         <span class="chart-total-value" id="cash-trend-total">—</span>
                     </div>
                 </div>
                 <div class="chart-hint-container cash-hint-container">
-                    <div class="chart-select-hint cash-hint" id="cash-trend-hint"><i class="fa-regular fa-hand-pointer"></i> Click vào cột để tính tổng riêng</div>
+                    <div class="chart-select-hint cash-hint" id="cash-trend-hint"><i class="fa-regular fa-hand-pointer"></i> Click cột để tính tổng</div>
                     <button class="btn-drill-down" id="cash-trend-drill-btn"><i class="fa-solid fa-magnifying-glass"></i> Xem chi tiết</button>
                 </div>
                 <div class="relative h-72 w-full"><canvas id="chartCashTrend"></canvas></div>
@@ -1154,6 +1222,16 @@
             let vatAmount = 0;
             let cashAmount = 0;
             let salesByCust = {}, monthlySales = {}, monthlySalesBreakdown = {}, monthlyCash = {};
+            let monthlyPO = {}, monthlyPOCount = {};
+
+            // PO trend: đếm số PO theo tháng nhận PO (cùng tập PO với thẻ Tổng Tiền PO)
+            if (!isPreviousYear) {
+                Object.values(orderHdMap).forEach(hd => {
+                    const mk = parseDate(hd.PO_Received_Date).format('YYYY-MM');
+                    monthlyPOCount[mk] = (monthlyPOCount[mk] || 0) + 1;
+                    if (!(mk in monthlyPO)) monthlyPO[mk] = 0;
+                });
+            }
 
             // VAT/Sales (chưa thuế): filter by Date
             db.AR_INV_HD.forEach(hd => {
@@ -1204,6 +1282,8 @@
                     if(!isPreviousYear) {
                         const alloc = line.Allocate || 'Khác';
                         salesByAlloc[alloc] = (salesByAlloc[alloc] || 0) + amt;
+                        const poMk = parseDate(hd.PO_Received_Date).format('YYYY-MM');
+                        monthlyPO[poMk] = (monthlyPO[poMk] || 0) + amt;
                     }
                 }
             });
@@ -1245,7 +1325,8 @@
 
             return {
                 poCount: validOrders.size, poAmount, vatAmount, novatAmount, revenue, expenseAmount, profit, cashAmount,
-                salesByAlloc, salesByCust, poCountByCust, expByAlloc, monthlySales, monthlySalesBreakdown, monthlyCash
+                salesByAlloc, salesByCust, poCountByCust, expByAlloc, monthlySales, monthlySalesBreakdown, monthlyCash,
+                monthlyPO, monthlyPOCount
             };
         }
 
@@ -1299,8 +1380,9 @@
             drawDoughnutChart('chartSalesByCustomer', current.salesByCust);
             drawDoughnutChart('chartPoByCustomer', current.poCountByCust);
             drawDoughnutChart('chartExpenseByAllocate', current.expByAlloc);
-            drawTrendChart('chartTrend', current.monthlySales, 'sales-trend-total', false, current.monthlySalesBreakdown);
-            drawTrendChart('chartCashTrend', current.monthlyCash, 'cash-trend-total', true);
+            drawTrendChart('chartPoTrend', current.monthlyPO, 'po-trend-total', 'po', current.monthlyPOCount);
+            drawTrendChart('chartTrend', current.monthlySales, 'sales-trend-total', 'sales', current.monthlySalesBreakdown);
+            drawTrendChart('chartCashTrend', current.monthlyCash, 'cash-trend-total', 'cash');
         }
 
         function destroyChart(id) {
@@ -1404,9 +1486,42 @@
             el.classList.add('animating');
         }
 
-        function drawTrendChart(id, dataObj, totalElId, isCash, breakdownMap) {
+        const TREND_CONFIG = {
+            po: {
+                baseLabel: 'Tổng Tiền PO',
+                datasetLabel: 'Tiền PO',
+                colorSelected: 'rgba(124, 58, 237, 0.95)',
+                colorUnselected: 'rgba(139, 92, 246, 0.25)',
+                tooltipBg: 'rgba(91, 33, 182, 0.94)',
+                gradTop: 'rgba(124, 58, 237, 0.95)',
+                gradBottom: 'rgba(139, 92, 246, 0.45)'
+            },
+            sales: {
+                baseLabel: 'Tổng Doanh Thu',
+                datasetLabel: 'Doanh thu',
+                colorSelected: palette.primary,
+                colorUnselected: 'rgba(17, 52, 88, 0.22)',
+                tooltipBg: 'rgba(17, 52, 88, 0.92)',
+                gradTop: palette.primary,
+                gradBottom: 'rgba(27, 82, 153, 0.5)'
+            },
+            cash: {
+                baseLabel: 'Tổng Thu Tiền',
+                datasetLabel: 'Thu tiền',
+                colorSelected: 'rgba(16, 185, 129, 0.95)',
+                colorUnselected: 'rgba(16, 185, 129, 0.28)',
+                tooltipBg: 'rgba(6, 95, 70, 0.92)',
+                gradTop: 'rgba(16, 185, 129, 0.95)',
+                gradBottom: 'rgba(6, 95, 70, 0.55)'
+            }
+        };
+
+        const _trendChartState = { po: null, sales: null, cash: null };
+
+        function drawTrendChart(id, dataObj, totalElId, kind, extraMap) {
             destroyChart(id);
 
+            const cfg = TREND_CONFIG[kind] || TREND_CONFIG.sales;
             const sortedKeys = Object.keys(dataObj).sort();
             const labels = sortedKeys.map(k => moment(k, 'YYYY-MM').format('MM/YYYY'));
             const data = sortedKeys.map(k => dataObj[k]);
@@ -1414,40 +1529,36 @@
 
             // Track selected bar indices for this chart
             const selectedIndices = new Set();
+            _trendChartState[kind] = { sortedKeys, selectedIndices, dataObj, extraMap };
 
             const labelElId  = totalElId ? totalElId.replace('total', 'label') : null;
             const hintElId   = totalElId ? totalElId.replace('total', 'hint')  : null;
             const drillBtnId = totalElId ? totalElId.replace('total', 'drill-btn') : null;
 
-            // Badge / hint label IDs derived from totalElId:
-            //   sales-trend-total → sales-trend-label, sales-trend-hint, sales-trend-drill-btn
-            //   cash-trend-total  → cash-trend-label,  cash-trend-hint,  cash-trend-drill-btn
-
             if (totalElId) updateTotalBadge(totalElId, grandTotal);
-            if (labelElId) document.getElementById(labelElId).textContent = isCash ? 'Tổng Thu Tiền' : 'Tổng Doanh Thu';
+            if (labelElId) document.getElementById(labelElId).textContent = cfg.baseLabel;
+            if (hintElId) {
+                const hintEl = document.getElementById(hintElId);
+                const drillBtn = document.getElementById(drillBtnId);
+                hintEl.innerHTML = '<i class="fa-regular fa-hand-pointer"></i> Click cột để tính tổng';
+                hintEl.classList.remove('has-selection');
+                if (drillBtn) {
+                    drillBtn.classList.remove('visible');
+                    drillBtn.onclick = null;
+                }
+            }
 
             const ctx = document.getElementById(id).getContext('2d');
 
-            // Color helpers
-            const colorSelected   = isCash ? 'rgba(16, 185, 129, 0.95)' : palette.primary;
-            const colorUnselected = isCash ? 'rgba(16, 185, 129, 0.28)' : 'rgba(17, 52, 88, 0.22)';
-            const tooltipBg       = isCash ? 'rgba(6, 95, 70, 0.92)'   : 'rgba(17, 52, 88, 0.92)';
-
             function getBarColors() {
                 if (selectedIndices.size === 0) {
-                    // No selection — use original gradient
                     const grad = ctx.createLinearGradient(0, 0, 0, 300);
-                    if (isCash) {
-                        grad.addColorStop(0, 'rgba(16, 185, 129, 0.95)');
-                        grad.addColorStop(1, 'rgba(6, 95, 70, 0.55)');
-                    } else {
-                        grad.addColorStop(0, palette.primary);
-                        grad.addColorStop(1, 'rgba(27, 82, 153, 0.5)');
-                    }
+                    grad.addColorStop(0, cfg.gradTop);
+                    grad.addColorStop(1, cfg.gradBottom);
                     return data.map(() => grad);
                 }
                 return data.map((_, i) =>
-                    selectedIndices.has(i) ? colorSelected : colorUnselected
+                    selectedIndices.has(i) ? cfg.colorSelected : cfg.colorUnselected
                 );
             }
 
@@ -1458,29 +1569,26 @@
 
                 if (totalElId) updateTotalBadge(totalElId, selTotal);
 
-                // Update label text
                 if (labelElId) {
-                    const base = isCash ? 'Tổng Thu Tiền' : 'Tổng Doanh Thu';
                     document.getElementById(labelElId).textContent =
-                        selectedIndices.size > 0 ? base + ' (' + selectedIndices.size + ' tháng)' : base;
+                        selectedIndices.size > 0 ? cfg.baseLabel + ' (' + selectedIndices.size + ' tháng)' : cfg.baseLabel;
                 }
 
-                // Update hint text and drill button
                 if (hintElId) {
                     const hintEl = document.getElementById(hintElId);
                     const drillBtn = document.getElementById(drillBtnId);
                     if (selectedIndices.size > 0) {
-                        hintEl.innerHTML = '<i class="fa-solid fa-xmark-circle"></i> Click lại cột để bỏ chọn • <b>' + selectedIndices.size + '</b> tháng đang được chọn';
+                        hintEl.innerHTML = '<i class="fa-solid fa-xmark-circle"></i> Đang chọn <b>' + selectedIndices.size + '</b> tháng';
                         hintEl.classList.add('has-selection');
                         if (drillBtn) {
                             drillBtn.classList.add('visible');
                             drillBtn.onclick = () => {
                                 const selectedKeys = sortedKeys.filter((_, i) => selectedIndices.has(i));
-                                openDrillPanel(selectedKeys, isCash);
+                                openDrillPanel(selectedKeys, kind);
                             };
                         }
                     } else {
-                        hintEl.innerHTML = '<i class="fa-regular fa-hand-pointer"></i> Click vào cột để tính tổng riêng';
+                        hintEl.innerHTML = '<i class="fa-regular fa-hand-pointer"></i> Click cột để tính tổng';
                         hintEl.classList.remove('has-selection');
                         if (drillBtn) {
                             drillBtn.classList.remove('visible');
@@ -1489,7 +1597,6 @@
                     }
                 }
 
-                // Redraw bar colors
                 charts[id].data.datasets[0].backgroundColor = getBarColors();
                 charts[id].update('none');
             }
@@ -1499,17 +1606,17 @@
                 data: {
                     labels: labels,
                     datasets: [{
-                        label: isCash ? 'Thu tiền' : 'Doanh thu',
+                        label: cfg.datasetLabel,
                         data: data,
                         backgroundColor: getBarColors(),
                         borderRadius: {topLeft: 6, topRight: 6, bottomLeft: 0, bottomRight: 0},
-                        maxBarThickness: 50
+                        maxBarThickness: 44
                     }]
                 },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
-                    layout: { padding: { top: 20 } },
+                    layout: { padding: { top: 16 } },
                     onClick: function(evt) {
                         const elements = charts[id].getElementsAtEventForMode(evt, 'nearest', { intersect: true }, false);
                         if (!elements.length) return;
@@ -1524,21 +1631,28 @@
                     plugins: {
                         legend: { display: false },
                         tooltip: {
-                            backgroundColor: tooltipBg,
+                            backgroundColor: cfg.tooltipBg,
                             titleFont: { size: 13 },
-                            bodyFont: { size: 14, weight: 'bold' },
+                            bodyFont: { size: 13, weight: 'bold' },
                             padding: 12,
                             callbacks: {
                                 label: function(context) { return '  ' + formatMoney(context.raw) + ' VNĐ'; },
                                 afterBody: function(items) {
-                                    if (isCash || !breakdownMap || !items.length) return [];
+                                    if (!extraMap || !items.length) return [];
                                     const mk = sortedKeys[items[0].dataIndex];
-                                    const b = breakdownMap[mk];
-                                    if (!b || (b.vat === 0 && b.novat === 0)) return [];
-                                    return [
-                                        '  • Có VAT (chưa thuế): ' + formatMoney(b.vat) + ' đ',
-                                        '  • Chưa VAT (BBNT): ' + formatMoney(b.novat) + ' đ'
-                                    ];
+                                    if (kind === 'po') {
+                                        const cnt = extraMap[mk] || 0;
+                                        return ['  • Số lượng: ' + cnt + ' PO'];
+                                    }
+                                    if (kind === 'sales') {
+                                        const b = extraMap[mk];
+                                        if (!b || (b.vat === 0 && b.novat === 0)) return [];
+                                        return [
+                                            '  • Có VAT (chưa thuế): ' + formatMoney(b.vat) + ' đ',
+                                            '  • Chưa VAT (BBNT): ' + formatMoney(b.novat) + ' đ'
+                                        ];
+                                    }
+                                    return [];
                                 }
                             }
                         }
@@ -1547,11 +1661,11 @@
                         y: {
                             beginAtZero: true,
                             grid: { borderDash: [4, 4], color: '#e5e7eb', drawBorder: false },
-                            ticks: { callback: function(val) { return formatShortMoney(val); }, padding: 10, font: { weight: '500' } }
+                            ticks: { callback: function(val) { return formatShortMoney(val); }, padding: 8, font: { size: 11, weight: '500' } }
                         },
                         x: {
                             grid: { display: false, drawBorder: false },
-                            ticks: { font: { weight: '500', color: '#6b7280' } }
+                            ticks: { autoSkip: false, maxRotation: 45, minRotation: 0, font: { size: 11, weight: '500', color: '#6b7280' } }
                         }
                     }
                 }
@@ -1561,31 +1675,61 @@
         // ── Drill-Down Panel Logic ──────────────────────────────────────
 
         // Store current drill data for Excel export
-        let _drillMode = 'invoice'; // 'invoice' | 'expense'
+        let _drillMode = 'trend'; // 'trend' | 'expense'
         let _drillRows = [];
-        let _drillIsCash = false;
+        let _drillKind = 'sales'; // 'po' | 'sales' | 'cash'
         let _drillMonthKeys = [];
         let _expenseEntries = [];
         let _expenseTab = 'ALL'; // 'ALL' | 'Expenses' | 'Requests'
 
-        function openDrillPanel(selectedMonthKeys, isCash) {
-            const finalKeys = selectedMonthKeys;
+        function buildTrendDetailRows(kind, monthKeys) {
+            const rows = [];
+            if (kind === 'po') {
+                const lineStatsByOId = {};
+                (db.Order_Line || []).forEach(line => {
+                    const oid = line.Order_ID || line.Order_Id;
+                    if (!oid) return;
+                    if (!lineStatsByOId[oid]) lineStatsByOId[oid] = { amount: 0, count: 0 };
+                    lineStatsByOId[oid].amount += parseNumericAmount(line.Amount);
+                    lineStatsByOId[oid].count += 1;
+                });
 
-            _drillMode = 'invoice';
-            _drillIsCash = isCash;
-            _drillMonthKeys = finalKeys;
-            document.getElementById('drill-tabs').classList.add('hidden');
+                (db.Order_HD || []).forEach(hd => {
+                    const d = parseDate(hd.PO_Received_Date);
+                    if (!d.isValid()) return;
+                    if (!inRange(d, state.startDate, state.endDate)) return;
+                    const mk = d.format('YYYY-MM');
+                    if (!monthKeys.includes(mk)) return;
+                    if (state.customerId && hd.Customer_ID != state.customerId) return;
+                    const oId = hd.Order_ID || hd.Order_Id;
+                    if (!oId) return;
+                    const st = lineStatsByOId[oId] || { amount: 0, count: 0 };
+                    rows.push({
+                        monthKey: mk,
+                        monthLabel: d.format('MM/YYYY'),
+                        dateSort: d.format('YYYY-MM-DD'),
+                        date: d.clone().locale('en').format('DD-MMM-YYYY'),
+                        poNo: String(hd.Customer_PO_Number || oId || '—').trim(),
+                        orderName: String(hd.Order_Name || '').trim() || '—',
+                        custName: getCustomerName(hd.Customer_ID),
+                        lineCount: st.count,
+                        amount: st.amount
+                    });
+                });
+                rows.sort((a, b) => a.dateSort.localeCompare(b.dateSort) || String(a.poNo).localeCompare(String(b.poNo)));
+                return rows;
+            }
 
+            const isCash = kind === 'cash';
             const preTaxMap = isCash ? null : buildInvoicePreTaxMap();
             const dateField = isCash ? 'Due_Date' : 'Date';
-            const rows = [];
 
             (db.AR_INV_HD || []).forEach(hd => {
                 const d = parseDate(hd[dateField]);
                 if (!d.isValid()) return;
                 if (!inRange(d, state.startDate, state.endDate)) return;
                 const mk = d.format('YYYY-MM');
-                if (!finalKeys.includes(mk)) return;
+                if (!monthKeys.includes(mk)) return;
                 if (state.customerId && hd.Customer_ID != state.customerId) return;
                 rows.push({
                     monthKey: mk,
@@ -1603,7 +1747,7 @@
             if (!isCash) {
                 getValidBbntEntries(state.startDate, state.endDate).forEach(entry => {
                     const mk = entry.checkDate.format('YYYY-MM');
-                    if (!finalKeys.includes(mk)) return;
+                    if (!monthKeys.includes(mk)) return;
                     rows.push({
                         monthKey: mk,
                         monthLabel: entry.checkDate.format('MM/YYYY'),
@@ -1618,28 +1762,39 @@
                 });
             }
 
-            // Sort chronologically
             rows.sort((a, b) => a.dateSort.localeCompare(b.dateSort) || a.source.localeCompare(b.source) || String(a.invNo).localeCompare(String(b.invNo)));
+            return rows;
+        }
+
+        function openDrillPanel(selectedMonthKeys, kind) {
+            const finalKeys = selectedMonthKeys;
+
+            _drillMode = 'trend';
+            _drillKind = kind;
+            _drillMonthKeys = finalKeys;
+            document.getElementById('drill-tabs').classList.add('hidden');
+
+            const rows = buildTrendDetailRows(kind, finalKeys);
             _drillRows = rows;
 
             const totalAmt = rows.reduce((s, r) => s + r.amount, 0);
             const isMultiMonth = finalKeys.length > 1;
-            const accentClass = isCash ? 'cash' : 'primary';
+            const isCash = kind === 'cash';
+            const isPO = kind === 'po';
+            const accentClass = isPO ? 'po' : (isCash ? 'cash' : 'primary');
 
-            // Panel title
-            const typeLabel = isCash ? 'CHI TIẾT THU TIỀN' : 'CHI TIẾT DOANH THU (CHƯA THUẾ)';
+            const typeLabel = isPO ? 'CHI TIẾT PO' : (isCash ? 'CHI TIẾT THU TIỀN' : 'CHI TIẾT DOANH THU (CHƯA THUẾ)');
             const monthsLabel = finalKeys.map(k => moment(k,'YYYY-MM').format('MM/YYYY')).join(', ');
             document.getElementById('drill-title').textContent = typeLabel;
             document.getElementById('drill-subtitle').textContent = 'Tháng: ' + monthsLabel;
 
-            // Stats bar
             let statsHtml = `
                 <div class="drill-stat ${accentClass}">
-                    <span class="drill-stat-label">${isCash ? 'Tổng tiền thu' : 'Tổng doanh thu'}</span>
+                    <span class="drill-stat-label">${isPO ? 'Tổng tiền PO' : (isCash ? 'Tổng tiền thu' : 'Tổng doanh thu')}</span>
                     <span class="drill-stat-value">${formatMoney(totalAmt)} đ</span>
                 </div>`;
 
-            if (!isCash) {
+            if (kind === 'sales') {
                 const vatRowsTotal = rows.filter(r => r.source === 'HĐ VAT').reduce((s, r) => s + r.amount, 0);
                 const bbntRowsTotal = rows.filter(r => r.source === 'BBNT').reduce((s, r) => s + r.amount, 0);
                 statsHtml += `
@@ -1655,7 +1810,7 @@
 
             statsHtml += `
                 <div class="drill-stat neutral">
-                    <span class="drill-stat-label">${isCash ? 'Số hóa đơn' : 'Số chứng từ'}</span>
+                    <span class="drill-stat-label">${isPO ? 'Số lượng PO' : (isCash ? 'Số hóa đơn' : 'Số chứng từ')}</span>
                     <span class="drill-stat-value">${rows.length}</span>
                 </div>
                 ${isMultiMonth ? `<div class="drill-stat neutral">
@@ -1664,14 +1819,41 @@
                 </div>` : ''}
             `;
             document.getElementById('drill-stats').innerHTML = statsHtml;
+            document.getElementById('drill-row-count').textContent = rows.length + (isPO ? ' PO' : (isCash ? ' hóa đơn' : ' chứng từ'));
 
-            // Row count
-            document.getElementById('drill-row-count').textContent = rows.length + (isCash ? ' hóa đơn' : ' chứng từ');
-
-            // Table
             const wrap = document.getElementById('drill-table-wrap');
             if (rows.length === 0) {
-                wrap.innerHTML = `<div class="drill-empty"><i class="fa-solid fa-inbox"></i>Không có chứng từ nào trong tháng này</div>`;
+                wrap.innerHTML = `<div class="drill-empty"><i class="fa-solid fa-inbox"></i>Không có dữ liệu trong tháng này</div>`;
+            } else if (isPO) {
+                const showMonthCol = isMultiMonth;
+                let html = `<table class="drill-table">
+                    <thead><tr>
+                        ${showMonthCol ? '<th>Tháng</th>' : ''}
+                        <th>Ngày nhận PO</th>
+                        <th>Số PO KH</th>
+                        <th>Tên đơn hàng</th>
+                        <th>Khách hàng</th>
+                        <th class="text-right">Số dòng</th>
+                        <th class="text-right">Tiền PO</th>
+                    </tr></thead>
+                    <tbody>`;
+                rows.forEach(r => {
+                    html += `<tr>
+                        ${showMonthCol ? `<td><span class="month-tag">${r.monthLabel}</span></td>` : ''}
+                        <td style="color:#6b7280;white-space:nowrap">${r.date}</td>
+                        <td style="font-weight:600;color:#5b21b6;white-space:nowrap">${escapeHtml(r.poNo)}</td>
+                        <td>${escapeHtml(r.orderName)}</td>
+                        <td>${escapeHtml(r.custName)}</td>
+                        <td class="text-right" style="color:#6b7280">${r.lineCount}</td>
+                        <td class="text-right amount">${formatMoney(r.amount)}</td>
+                    </tr>`;
+                });
+                html += `</tbody><tfoot><tr>
+                    ${showMonthCol ? '<td></td>' : ''}
+                    <td colspan="5" style="font-weight:800">TỔNG CỘNG</td>
+                    <td class="amount">${formatMoney(totalAmt)}</td>
+                </tr></tfoot></table>`;
+                wrap.innerHTML = html;
             } else {
                 const showMonthCol = isMultiMonth;
                 const showSourceCol = !isCash;
@@ -1709,7 +1891,6 @@
                 wrap.innerHTML = html;
             }
 
-            // Open panel
             document.getElementById('drill-backdrop').classList.add('open');
             document.getElementById('drill-panel').classList.add('open');
         }
@@ -1823,57 +2004,116 @@
             wrap.innerHTML = html;
         }
 
+        function exportTrendExcel(kind) {
+            const st = _trendChartState[kind];
+            if (!st || !st.sortedKeys.length) return;
+            const hasSelection = st.selectedIndices.size > 0;
+            const keys = hasSelection
+                ? st.sortedKeys.filter((_, i) => st.selectedIndices.has(i))
+                : st.sortedKeys;
+            buildAndDownloadTrendWorkbook(kind, keys, hasSelection);
+        }
+
+        function buildAndDownloadTrendWorkbook(kind, monthKeys, useMonthSuffix) {
+            if (!monthKeys || !monthKeys.length) return;
+            const st = _trendChartState[kind];
+            const detailRows = buildTrendDetailRows(kind, monthKeys);
+            if (!detailRows.length) return;
+
+            const wb = XLSX.utils.book_new();
+            const sortedKeys = [...monthKeys].sort();
+
+            // Sheet 1: Tong_Hop_Thang
+            let summaryData, summaryCols;
+            if (kind === 'po') {
+                const countMap = (st && st.extraMap) || {};
+                const amtMap = (st && st.dataObj) || {};
+                let totCnt = 0, totAmt = 0;
+                const body = sortedKeys.map(mk => {
+                    const cnt = countMap[mk] !== undefined ? countMap[mk] : detailRows.filter(r => r.monthKey === mk).length;
+                    const amt = amtMap[mk] !== undefined ? amtMap[mk] : detailRows.filter(r => r.monthKey === mk).reduce((s, r) => s + r.amount, 0);
+                    totCnt += cnt;
+                    totAmt += amt;
+                    return [moment(mk, 'YYYY-MM').format('MM/YYYY'), cnt, amt];
+                });
+                summaryData = [['Thang', 'So PO', 'Tien PO'], ...body, ['TONG CONG', totCnt, totAmt]];
+                summaryCols = [{wch:12}, {wch:12}, {wch:20}];
+            } else if (kind === 'sales') {
+                const brkMap = (st && st.extraMap) || {};
+                let totVat = 0, totNovat = 0, totAll = 0;
+                const body = sortedKeys.map(mk => {
+                    const b = brkMap[mk] || {
+                        vat: detailRows.filter(r => r.monthKey === mk && r.source === 'HĐ VAT').reduce((s, r) => s + r.amount, 0),
+                        novat: detailRows.filter(r => r.monthKey === mk && r.source === 'BBNT').reduce((s, r) => s + r.amount, 0)
+                    };
+                    const total = b.vat + b.novat;
+                    totVat += b.vat;
+                    totNovat += b.novat;
+                    totAll += total;
+                    return [moment(mk, 'YYYY-MM').format('MM/YYYY'), b.vat, b.novat, total];
+                });
+                summaryData = [['Thang', 'HD VAT (chua thue)', 'Chua VAT (BBNT)', 'Tong Doanh Thu'], ...body, ['TONG CONG', totVat, totNovat, totAll]];
+                summaryCols = [{wch:12}, {wch:22}, {wch:20}, {wch:22}];
+            } else {
+                let totCnt = 0, totAmt = 0;
+                const body = sortedKeys.map(mk => {
+                    const mRows = detailRows.filter(r => r.monthKey === mk);
+                    const cnt = mRows.length;
+                    const amt = mRows.reduce((s, r) => s + r.amount, 0);
+                    totCnt += cnt;
+                    totAmt += amt;
+                    return [moment(mk, 'YYYY-MM').format('MM/YYYY'), cnt, amt];
+                });
+                summaryData = [['Thang', 'So HD', 'Tien thu'], ...body, ['TONG CONG', totCnt, totAmt]];
+                summaryCols = [{wch:12}, {wch:12}, {wch:20}];
+            }
+            const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
+            wsSummary['!cols'] = summaryCols;
+            XLSX.utils.book_append_sheet(wb, wsSummary, 'Tong_Hop_Thang');
+
+            // Sheet 2: Chi_Tiet
+            const totalAmt = detailRows.reduce((s, r) => s + r.amount, 0);
+            let detailData, detailCols;
+            if (kind === 'po') {
+                detailData = [
+                    ['Thang', 'Ngay nhan PO', 'So PO KH', 'Ten don hang', 'Khach hang', 'So dong', 'Tien PO'],
+                    ...detailRows.map(r => [r.monthLabel, r.date, r.poNo, r.orderName, r.custName, r.lineCount, r.amount]),
+                    ['TONG CONG', '', '', '', '', '', totalAmt]
+                ];
+                detailCols = [{wch:10}, {wch:14}, {wch:18}, {wch:38}, {wch:26}, {wch:10}, {wch:18}];
+            } else if (kind === 'sales') {
+                detailData = [
+                    ['Thang', 'Nguon', 'So HD / PO', 'Mo ta', 'Khach hang', 'Ngay', 'Doanh thu chua VAT'],
+                    ...detailRows.map(r => [r.monthLabel, r.source, r.invNo, r.desc, r.custName, r.date, r.amount]),
+                    ['TONG CONG', '', '', '', '', '', totalAmt]
+                ];
+                detailCols = [{wch:10}, {wch:10}, {wch:18}, {wch:34}, {wch:26}, {wch:13}, {wch:20}];
+            } else {
+                detailData = [
+                    ['Thang', 'So HD', 'Khach hang', 'Ngay TT', 'So tien (d)'],
+                    ...detailRows.map(r => [r.monthLabel, r.invNo, r.custName, r.date, r.amount]),
+                    ['TONG CONG', '', '', '', totalAmt]
+                ];
+                detailCols = [{wch:10}, {wch:18}, {wch:28}, {wch:13}, {wch:18}];
+            }
+            const wsDetail = XLSX.utils.aoa_to_sheet(detailData);
+            wsDetail['!cols'] = detailCols;
+            XLSX.utils.book_append_sheet(wb, wsDetail, 'Chi_Tiet');
+
+            const prefix = kind === 'po' ? 'PO_Trend_' : (kind === 'cash' ? 'Cash_Trend_' : 'Sales_Trend_');
+            const suffix = useMonthSuffix
+                ? sortedKeys.join('_').replace(/-/g, '')
+                : `${state.startDate.format('YYYYMMDD')}_${state.endDate.format('YYYYMMDD')}`;
+            XLSX.writeFile(wb, prefix + suffix + '.xlsx');
+        }
+
         function exportDrillToExcel() {
             if (_drillMode === 'expense') {
                 exportExpenseDrillToExcel();
                 return;
             }
             if (!_drillRows.length) return;
-
-            const isCash = _drillIsCash;
-            const sheetName = isCash ? 'Thu Tien' : 'Doanh Thu';
-            const fileName = (isCash ? 'ChiTiet_CashTrend_' : 'ChiTiet_SalesTrend_')
-                + _drillMonthKeys.join('_').replace(/-/g,'') + '.xlsx';
-
-            const isMultiMonth = _drillMonthKeys.length > 1;
-
-            // Build header row
-            let headers, wsData, totalRow, cols;
-            const totalAmt = _drillRows.reduce((s, r) => s + r.amount, 0);
-
-            if (isCash) {
-                headers = isMultiMonth
-                    ? ['Thang', 'So HD', 'Khach hang', 'Ngay TT', 'So tien (d)']
-                    : ['So HD', 'Khach hang', 'Ngay TT', 'So tien (d)'];
-                wsData = [headers, ..._drillRows.map(r => isMultiMonth
-                    ? [r.monthLabel, r.invNo, r.custName, r.date, r.amount]
-                    : [r.invNo, r.custName, r.date, r.amount]
-                )];
-                totalRow = isMultiMonth ? ['TONG CONG', '', '', '', totalAmt] : ['TONG CONG', '', '', totalAmt];
-                cols = isMultiMonth
-                    ? [{wch:10},{wch:18},{wch:28},{wch:13},{wch:18}]
-                    : [{wch:18},{wch:28},{wch:13},{wch:18}];
-            } else {
-                headers = isMultiMonth
-                    ? ['Thang', 'Nguon', 'So HD / PO', 'Mo ta', 'Khach hang', 'Ngay', 'Doanh thu chua VAT']
-                    : ['Nguon', 'So HD / PO', 'Mo ta', 'Khach hang', 'Ngay', 'Doanh thu chua VAT'];
-                wsData = [headers, ..._drillRows.map(r => isMultiMonth
-                    ? [r.monthLabel, r.source, r.invNo, r.desc, r.custName, r.date, r.amount]
-                    : [r.source, r.invNo, r.desc, r.custName, r.date, r.amount]
-                )];
-                totalRow = isMultiMonth ? ['TONG CONG', '', '', '', '', '', totalAmt] : ['TONG CONG', '', '', '', '', totalAmt];
-                cols = isMultiMonth
-                    ? [{wch:10},{wch:10},{wch:18},{wch:34},{wch:26},{wch:13},{wch:20}]
-                    : [{wch:10},{wch:18},{wch:34},{wch:26},{wch:13},{wch:20}];
-            }
-            wsData.push(totalRow);
-
-            const wb = XLSX.utils.book_new();
-            const ws = XLSX.utils.aoa_to_sheet(wsData);
-            ws['!cols'] = cols;
-
-            XLSX.utils.book_append_sheet(wb, ws, sheetName);
-            XLSX.writeFile(wb, fileName);
+            buildAndDownloadTrendWorkbook(_drillKind, _drillMonthKeys, true);
         }
 
         function formatExcelDate(raw) {
